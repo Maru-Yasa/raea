@@ -16145,6 +16145,7 @@ name = "raea-sys-framepass"
 version = "0.1.0"
 dependencies = [
  "bevy",
+ "raea-core-program",
  "raea-sys-frame",
  "raea-sys-material",
  "raea-sys-sampler",
