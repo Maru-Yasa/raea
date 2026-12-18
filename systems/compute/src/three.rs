@@ -150,8 +150,9 @@ pub fn follow(world: &mut World) {
     let cols: Vec<(usize, [String; 3])> = {
         let Some(frame) = world.get_resource::<raea_sys_frame::FrameRows>() else { return };
         let Some(c) = world.get_resource::<crate::Computes>() else { return };
+        let schema = world.get_resource::<raea_sys_frame::store::Schema>();
         c.list.iter().enumerate().filter(|(_, k)| k.three.is_some()).filter_map(|(i, k)| {
-            let r = frame.cols.id.iter().position(|x| *x == k.id)?;
+            let r = frame.place(schema, "compute", &k.id)?;
             Some((i, ["kernels", "shared", "runs"].map(|col| crate::column(frame, r, col))))
         }).collect()
     };

@@ -192,11 +192,11 @@ fn storage_slabs(w: &mut World) {
 /// Each compute as written's entry and bindings from its row's `entry` and `bind` this frame (keyed strings) (a bad one is
 /// logged, and it isn't dispatched until the columns change). Each mesh slab
 /// it binds follows the mesh its named part holds.
-fn follow(frame: Option<Res<raea_sys_frame::FrameRows>>, mut c: ResMut<Computes>, parts: Query<(&Name, &Mesh3d)>) {
+fn follow(frame: Option<Res<raea_sys_frame::FrameRows>>, schema: Option<Res<raea_sys_frame::store::Schema>>, mut c: ResMut<Computes>, parts: Query<(&Name, &Mesh3d)>) {
     let Some(frame) = frame else { return };
-    let cols = &frame.cols;
     for c in c.list.iter_mut() {
-        let Some(r) = cols.id.iter().position(|i| *i == c.id) else { continue };
+        // by the store in a live scene, whose rows move up when one before them is dropped (FrameRows::place)
+        let Some(r) = frame.place(schema.as_deref(), "compute", &c.id) else { continue };
         let s = |k: &str| column(&frame, r, k);
         let Some(w) = c.written.as_mut() else {
             if let Err(e) = inline_uniforms(c, &s("uniforms")) {

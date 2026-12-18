@@ -32,6 +32,13 @@ pub struct Schema {
     by: HashMap<String, HashMap<String, Entity>>,
 }
 
+impl Schema {
+    /// A row's entity by its kind and id (`find`'s, for a system that has the Schema as a resource).
+    pub fn find(&self, kind: &str, id: &str) -> Option<Entity> {
+        self.by.get(kind)?.get(id).copied()
+    }
+}
+
 unsafe fn drop_string(p: OwningPtr<'_>) {
     unsafe { p.drop_as::<String>() };
 }
@@ -71,7 +78,7 @@ pub fn key(world: &World, e: Entity) -> Option<&RowKey> {
 }
 
 pub fn find(world: &World, kind: &str, id: &str) -> Option<Entity> {
-    world.get_resource::<Schema>()?.by.get(kind)?.get(id).copied()
+    world.get_resource::<Schema>()?.find(kind, id)
 }
 
 /// Add a row at the end; its columns become components.

@@ -119,7 +119,20 @@ impl FrameRows {
         }
     }
 
-    /// A row's value this frame by its place (`cols.id`'s): a live row's as a live frame set it, else the timeline's at the
+    /// A row's place this frame (what `at` takes), by its kind and id. A render's frames each have their own `cols`, so
+    /// it's the row's place there. A live scene's `cols` stay its first frame's while its rows move: a row dropped
+    /// (a part missing LIVE_FORGET frames, or one spawned again) moves every row after it up (remove_rows_from), so a
+    /// live row's place is the store's (`ix`). Found in `cols.id`, a <FramePass> after a dropped part read the row
+    /// below it, which has no `uniforms`, and kept its last values for the rest of the video: the Berlin film's lens
+    /// focus stood still from frame 394, 240 frames after a part left (12-18).
+    pub fn place(&self, schema: Option<&store::Schema>, kind: &str, id: &str) -> Option<usize> {
+        match (&self.live, schema) {
+            (Some(_), Some(s)) => self.ix.get(&s.find(kind, id)?).copied(),
+            _ => self.cols.id.iter().position(|x| x == id),
+        }
+    }
+
+    /// A row's value this frame by its place (`place`'s): a live row's as a live frame set it, else the timeline's at the
     /// clock. A system following a row's keyed column reads it here: `cols` alone holds a live render's first frame.
     pub fn at(&self, r: usize, c: &str) -> Option<V> {
         match &self.live {

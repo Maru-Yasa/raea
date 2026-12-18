@@ -201,21 +201,21 @@ pub fn install(app: &mut App) {
 
 /// Each pass's uniforms from its row's keyed `uniforms` this frame, as written or inline (a bad one is logged); the
 /// camera's passes marked changed only when one has, so they're extracted again.
-fn follow(frame: Option<Res<raea_sys_frame::FrameRows>>, mut cams: Query<&mut FramePasses>) {
+fn follow(frame: Option<Res<raea_sys_frame::FrameRows>>, schema: Option<Res<raea_sys_frame::store::Schema>>, mut cams: Query<&mut FramePasses>) {
     let Some(frame) = frame else { return };
-    let cols = &frame.cols;
+    let place = |id: &str| frame.place(schema.as_deref(), "frame_pass", id);
     for mut passes in &mut cams {
         let mut changed = false;
         for pass in passes.bypass_change_detection().0.iter_mut() {
             let Pass { written, inline, slots, .. } = pass;
             if let Some(w) = written.as_mut() {
-                let Some(r) = cols.id.iter().position(|i| *i == w.id) else { continue };
+                let Some(r) = place(&w.id) else { continue };
                 match w.follow(&raea_sys_frame::keyed(|c| frame.at(r, c), "uniforms").unwrap_or_default()) {
                     Ok(c) => changed |= c,
                     Err(e) => error!("FramePass {}: {e}", w.id),
                 }
             } else if let Some(i) = inline.as_mut() {
-                let Some(r) = cols.id.iter().position(|x| *x == i.id) else { continue };
+                let Some(r) = place(&i.id) else { continue };
                 let Some(u) = raea_sys_frame::keyed(|c| frame.at(r, c), "uniforms") else { continue };
                 match i.follow(&u, slots) {
                     Ok(c) => changed |= c,
@@ -459,6 +459,47 @@ mod tests {
         let (_, v) = rect(UVec2::new(100, 50), UVec2::new(200, 100), UVec2::new(400, 200)).unwrap();
         assert_eq!(v, Vec4::new(0.5, 0.5, 0.25, 0.25));
         assert!(rect(UVec2::ZERO, UVec2::ZERO, UVec2::new(640, 361)).is_none());
+    }
+
+    #[test]
+    fn a_live_pass_follows_its_row_after_a_part_before_it_is_dropped() {
+        // a live render (a video's 3D made as it's stepped): its first frame's `cols`, then its rows as the frames set
+        // them. A part missing LIVE_FORGET frames is dropped and the rows after it move up (raea-render's
+        // remove_rows_from); the pass's uniforms are still its own row's, not the first frame's place (the Berlin
+        // film's lens focus stood still from frame 394)
+        use bevy::ecs::system::RunSystemOnce;
+        use raea_core_program::{eval::{Cols, Tup}, ir::V};
+        use raea_sys_frame::{store, FrameRows};
+        let row = |kind: &str, id: &str, vals: &[(&str, V)]| Tup { kind: kind.into(), id: id.into(), vals: vals.iter().map(|(k, v)| (k.to_string(), v.clone())).collect() };
+        let uniforms = |v: f32| V::S(format!(r#"{{"v": {v}}}"#));
+        let first = [row("mesh", "mesh0", &[("x", V::N(0.0))]), row("frame_pass", "frame_pass0", &[("uniforms", uniforms(0.25))])];
+        let mut world = World::new();
+        let es: Vec<Entity> = first.iter().map(|t| store::spawn(&mut world, t)).collect();
+        let mut frame = FrameRows::new(es.iter().enumerate().map(|(r, e)| (*e, r)).collect());
+        frame.set_cols(Cols::from_tups(&first));
+        frame.live = Some(first.iter().map(|t| t.vals.clone()).collect());
+        world.insert_resource(frame);
+        let mut inline = Inline::new(vec![("v".into(), "f32")]);
+        inline.id = "frame_pass0".into();
+        let pass = Pass { shader: 0, at: At::BeforeTonemap, prepass: false, slots: [Vec4::ZERO; SLOTS], textures: Vec::new(), array: None, written: None, inline: Some(inline) };
+        let cam = world.spawn(FramePasses(vec![pass])).id();
+        let v = |world: &mut World| {
+            world.run_system_once(follow).unwrap();
+            world.get::<FramePasses>(cam).unwrap().0[0].slots[0].x
+        };
+        assert_eq!(v(&mut world), 0.25);
+        // the mesh dropped, as remove_rows_from drops it: its place goes and the pass's row moves up to 0
+        store::despawn(&mut world, es[0]).unwrap();
+        let ix = store::rows(&world).iter().enumerate().map(|(r, &e)| (e, r)).collect();
+        let mut frame = world.resource_mut::<FrameRows>();
+        frame.ix = ix;
+        let live = frame.live.as_mut().unwrap();
+        live.remove(0);
+        live[0].insert("uniforms".into(), uniforms(0.75));
+        assert_eq!(v(&mut world), 0.75);
+        // and it goes on following frame by frame
+        world.resource_mut::<FrameRows>().live.as_mut().unwrap()[0].insert("uniforms".into(), uniforms(0.5));
+        assert_eq!(v(&mut world), 0.5);
     }
 
     #[test]
